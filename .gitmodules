@@ -1,0 +1,3 @@
+[submodule "third_party/eden"]
+	path = third_party/eden
+	url = https://github.com/eden-emulator/mirror.git
