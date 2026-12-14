@@ -13,6 +13,7 @@ ANDROID = ROOT / "third_party/eden/src/android"
 MANIFEST = ANDROID / "app/src/main/AndroidManifest.xml"
 JAVA = ANDROID / "app/src/main/java/app/switchplay/SwitchPlayActivity.kt"
 GRADLE = ANDROID / "app/build.gradle.kts"
+FRAGMENT = ANDROID / "app/src/main/java/org/yuzu/yuzu_emu/fragments/EmulationFragment.kt"
 
 JAVA.parent.mkdir(parents=True, exist_ok=True)
 JAVA.write_text(r'''// SPDX-FileCopyrightText: 2026 Switch Play contributors
@@ -66,18 +67,18 @@ class SwitchPlayActivity : AppCompatActivity() {
             setTextColor(Color.rgb(159, 232, 112))
         }
         val heading = TextView(this).apply {
-            text = "遊戲庫"
+            text = "游戏库"
             textSize = 30f
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(18))
         }
         val intro = TextView(this).apply {
-            text = "匯入你合法取得的遊戲檔案，然後交由 Eden 模擬器核心啟動。"
+            text = "导入你合法取得的游戏文件，然后交由 Eden 模拟器核心启动。"
             textSize = 14f
             setTextColor(Color.rgb(185, 199, 213))
         }
         val add = Button(this).apply {
-            text = "＋  匯入遊戲檔案"
+            text = "＋  导入游戏文件"
             setOnClickListener { openGame.launch(arrayOf("*/*")) }
         }
         empty = TextView(this).apply {
@@ -114,12 +115,12 @@ class SwitchPlayActivity : AppCompatActivity() {
                 setOnClickListener {
                     val launch = Intent(Intent.ACTION_VIEW).apply {
                         setClassName(packageName, "org.yuzu.yuzu_emu.activities.EmulationActivity")
-                        setDataAndType(uri, "application/octet-stream")
+                        data = uri
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     runCatching { startActivity(launch) }.onFailure {
                         android.widget.Toast.makeText(this@SwitchPlayActivity,
-                            "無法啟動此檔案，請確認格式及必要的合法資源。", android.widget.Toast.LENGTH_LONG).show()
+                            "无法打开模拟器，请检查应用安装状态。", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -173,4 +174,46 @@ gradle = gradle.replace('manifestPlaceholders += mapOf("appNameBase" to "Eden Le
 gradle = gradle.replace('manifestPlaceholders += mapOf("appNameBase" to "Eden ChromeOS")',
                         'manifestPlaceholders += mapOf("appNameBase" to "Switch Play ChromeOS")')
 GRADLE.write_text(gradle, encoding="utf-8")
-print("Switch Play launcher overlay applied to Eden Android application.")
+
+# Add visible diagnostics at the exact point where Eden rejects an ACTION_VIEW game URI.
+fragment = FRAGMENT.read_text(encoding="utf-8")
+old = """        } else if (intentUri != null) {
+            intentGame = if (Game.extensions.contains(FileUtil.getExtension(intentUri))) {
+                GameHelper.getGame(requireActivity().intent.data!!, false)
+            } else {
+                null
+            }
+        }
+"""
+new = """        } else if (intentUri != null) {
+            val displayName = runCatching { FileUtil.getFilename(intentUri) }.getOrDefault("<无法读取文件名>")
+            val extension = runCatching { FileUtil.getExtension(intentUri) }.getOrDefault("")
+            Log.info("[SwitchPlay] ACTION_VIEW uri=$intentUri name=$displayName extension=$extension")
+            intentGame = try {
+                if (Game.extensions.contains(extension)) {
+                    val parsedGame = GameHelper.getGame(intentUri, false)
+                    if (parsedGame == null) {
+                        Log.error("[SwitchPlay] Eden native GameMetadata.getIsValid returned false for $intentUri")
+                        Toast.makeText(requireContext(), "Eden 无法读取或识别此文件。文件名：$displayName", Toast.LENGTH_LONG).show()
+                    } else {
+                        Log.info("[SwitchPlay] Game metadata accepted: ${parsedGame.title}")
+                    }
+                    parsedGame
+                } else {
+                    Log.error("[SwitchPlay] Unsupported game extension: $extension ($displayName)")
+                    Toast.makeText(requireContext(), "不支持的文件格式：$extension", Toast.LENGTH_LONG).show()
+                    null
+                }
+            } catch (error: Exception) {
+                Log.error("[SwitchPlay] Game validation failed: ${error.message}")
+                Toast.makeText(requireContext(), "读取游戏文件失败：${error.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
+                null
+            }
+        }
+"""
+if old not in fragment:
+    raise SystemExit("Expected Eden intent parsing block not found; refusing to patch an unknown source version.")
+fragment = fragment.replace(old, new, 1)
+FRAGMENT.write_text(fragment, encoding="utf-8")
+print("Switch Play launcher overlay and game URI diagnostics applied.")
+
