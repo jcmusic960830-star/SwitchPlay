@@ -80,8 +80,10 @@ class MainActivity : ComponentActivity() {
                                             val dir = DocumentFile.fromTreeUri(this@MainActivity, uri)
                                             folderLabel = dir?.name ?: "已選擇資料夾"
                                             games = dir?.listFiles().orEmpty()
-                                                .filter { it.isFile && it.name?.substringAfterLast('.', "")?.lowercase()
-                                                    in setOf("nsp", "xci") }
+                                                .filter { file ->
+                                                    file.isFile && file.name?.substringAfterLast('.')?.lowercase()
+                                                        ?.let { extension -> extension == "nsp" || extension == "xci" } == true
+                                                }
                                                 .map { GameEntry(it.name ?: "未命名遊戲", it.uri) }
                                         }
                                     }
