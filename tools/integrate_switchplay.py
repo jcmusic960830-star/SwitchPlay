@@ -20,115 +20,225 @@ JAVA.write_text(r'''// SPDX-FileCopyrightText: 2026 Switch Play contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.switchplay
 
-import android.app.Activity
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class SwitchPlayActivity : AppCompatActivity() {
+    private data class GameItem(val name: String, val description: String, val url: String, val hash: String = "")
+    private data class Source(val name: String, val url: String)
     private val games = mutableListOf<Pair<String, Uri>>()
-    private lateinit var list: LinearLayout
-    private lateinit var empty: TextView
+    private val catalog = mutableListOf<GameItem>()
+    private val sources = mutableListOf<Source>()
+    private val executor = Executors.newSingleThreadExecutor()
+    private lateinit var content: LinearLayout
+    private lateinit var status: TextView
+    private val prefs by lazy { getSharedPreferences("switchplay_store", Context.MODE_PRIVATE) }
 
     private val openGame = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             val name = runCatching {
                 contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            }.getOrNull() ?: "已選擇的遊戲檔案"
+                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull() ?: "已选游戏文件"
             if (games.none { it.second == uri }) games += name to uri
-            renderGames()
+            showLibrary()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(12, 16, 22)
-        window.navigationBarColor = Color.rgb(12, 16, 22)
-
+        window.statusBarColor = Color.rgb(12,16,22)
+        window.navigationBarColor = Color.rgb(12,16,22)
+        loadSources()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(18))
-            setBackgroundColor(Color.rgb(12, 16, 22))
+            setPadding(dp(20), dp(24), dp(20), dp(12))
+            setBackgroundColor(Color.rgb(12,16,22))
         }
-        val brand = TextView(this).apply {
-            text = "SWITCH PLAY"
-            textSize = 13f
-            letterSpacing = .18f
-            setTextColor(Color.rgb(159, 232, 112))
+        root.addView(TextView(this).apply {
+            text = "SWITCH PLAY"; textSize = 13f; letterSpacing = .18f
+            setTextColor(Color.rgb(159,232,112))
+        })
+        root.addView(TextView(this).apply {
+            text = "游戏与资源中心"; textSize = 27f; setTextColor(Color.WHITE)
+            setPadding(0,dp(6),0,dp(14))
+        })
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("游戏库","资源商店","资源源").forEachIndexed { i, label ->
+            nav.addView(Button(this).apply {
+                text = label; isAllCaps = false
+                setOnClickListener { when(i) { 0 -> showLibrary(); 1 -> showStore(); else -> showSources() } }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        val heading = TextView(this).apply {
-            text = "游戏库"
-            textSize = 30f
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, dp(18))
+        root.addView(nav)
+        status = TextView(this).apply {
+            text = "资源仅从你添加并信任的来源读取"; textSize = 12f
+            setTextColor(Color.LTGRAY); setPadding(0,dp(8),0,dp(8))
         }
-        val intro = TextView(this).apply {
-            text = "导入你合法取得的游戏文件，然后交由 Eden 模拟器核心启动。"
-            textSize = 14f
-            setTextColor(Color.rgb(185, 199, 213))
-        }
-        val add = Button(this).apply {
-            text = "＋  导入游戏文件"
-            setOnClickListener { openGame.launch(arrayOf("*/*")) }
-        }
-        empty = TextView(this).apply {
-            text = "尚未匯入遊戲\n支援 .NSP / .XCI 等 Eden 可識別格式"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(145, 160, 174))
-            setPadding(0, dp(34), 0, dp(34))
-        }
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val footer = TextView(this).apply {
-            text = "SWITCH PLAY  •  Eden core  •  arm64"
-            textSize = 11f
-            setTextColor(Color.rgb(102, 119, 135))
-            setPadding(0, dp(20), 0, 0)
-        }
-        root.addView(brand)
-        root.addView(heading)
-        root.addView(intro)
-        root.addView(add, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(18) })
-        root.addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(list)
-        root.addView(footer)
+        root.addView(status)
+        val scroll = ScrollView(this)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
+        showLibrary()
     }
 
-    private fun renderGames() {
-        list.removeAllViews()
-        empty.visibility = if (games.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+    private fun showLibrary() {
+        content.removeAllViews()
+        addHeading("我的游戏")
+        addButton("＋ 导入 NSP / XCI 文件") { openGame.launch(arrayOf("*/*")) }
+        if (games.isEmpty()) addNote("尚未导入游戏。你可以导入本机文件，或在资源商店下载明确授权的免费资源。")
         games.forEach { (name, uri) ->
-            val button = Button(this).apply {
-                text = "▶  $name"
-                isAllCaps = false
-                setOnClickListener {
-                    val launch = Intent(Intent.ACTION_VIEW).apply {
-                        setClassName(packageName, "org.yuzu.yuzu_emu.activities.EmulationActivity")
-                        data = uri
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    runCatching { startActivity(launch) }.onFailure {
-                        android.widget.Toast.makeText(this@SwitchPlayActivity,
-                            "无法打开模拟器，请检查应用安装状态。", android.widget.Toast.LENGTH_LONG).show()
-                    }
+            addButton("▶  $name") {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setClassName(packageName, "org.yuzu.yuzu_emu.activities.EmulationActivity")
+                    data = uri; addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                runCatching { startActivity(intent) }.onFailure { toast("无法启动 Eden：${it.message}") }
             }
-            list.addView(button, ViewGroup.LayoutParams(-1, dp(58)))
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun showStore() {
+        content.removeAllViews()
+        addHeading("资源商店")
+        addNote("这里只展示你添加的资源源。请只添加官方、开源、免费或明确授权的目录。商业游戏请前往发行方/官方商店购买。")
+        addButton("刷新所有资源源") { refreshCatalog() }
+        if (catalog.isEmpty()) addNote("当前没有已加载的资源。进入“资源源”添加一个兼容目录后刷新。")
+        catalog.forEach { item ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14),dp(12),dp(14),dp(12))
+                setBackgroundColor(Color.rgb(26,34,43))
+            }
+            card.addView(TextView(this).apply { text = item.name; textSize = 17f; setTextColor(Color.WHITE) })
+            card.addView(TextView(this).apply { text = item.description; textSize = 13f; setTextColor(Color.LTGRAY) })
+            card.addView(Button(this).apply {
+                text = "下载并保存到 Download/SwitchPlay"; isAllCaps = false
+                isEnabled = item.url.startsWith("https://")
+                setOnClickListener { enqueueDownload(item) }
+            })
+            content.addView(card, LinearLayout.LayoutParams(-1,ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+    }
+
+    private fun showSources() {
+        content.removeAllViews()
+        addHeading("资源源管理")
+        addNote("目录 JSON 格式：[{\\"name\\":\\"示例\\" ,\\"description\\":\\"说明\\" ,\\"url\\":\\"https://…\\"}]。只添加你信任的 HTTPS 地址。")
+        addButton("＋ 添加资源源") {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16),0,dp(16),0) }
+            val name = EditText(this).apply { hint = "资源源名称" }
+            val url = EditText(this).apply { hint = "HTTPS JSON 目录地址" }
+            box.addView(name); box.addView(url)
+            AlertDialog.Builder(this).setTitle("添加资源源").setView(box)
+                .setNegativeButton("取消",null).setPositiveButton("保存") { _,_ ->
+                    val n=name.text.toString().trim(); val u=url.text.toString().trim()
+                    if(n.isNotEmpty() && u.startsWith("https://")) {
+                        sources.add(Source(n,u)); saveSources(); showSources()
+                    } else toast("名称不能为空，地址必须使用 HTTPS")
+                }.show()
+        }
+        if (sources.isEmpty()) addNote("尚未添加资源源。")
+        sources.forEachIndexed { index, source ->
+            addButton("${source.name}\n${source.url}\n点击移除此来源") {
+                AlertDialog.Builder(this).setMessage("移除 ${source.name}？")
+                    .setNegativeButton("取消",null).setPositiveButton("移除") { _,_ ->
+                        sources.removeAt(index); saveSources(); showSources()
+                    }.show()
+            }
+        }
+    }
+
+    private fun refreshCatalog() {
+        if (sources.isEmpty()) { toast("请先添加资源源"); return }
+        status.text = "正在读取资源目录…"
+        catalog.clear()
+        executor.execute {
+            val errors = mutableListOf<String>()
+            sources.forEach { source ->
+                try {
+                    val conn = (URL(source.url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout=12000; readTimeout=15000; requestMethod="GET"
+                    }
+                    try {
+                        if(conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+                        val body=conn.inputStream.bufferedReader().use { it.readText() }
+                        val arr=JSONArray(body)
+                        for(i in 0 until arr.length()) {
+                            val o=arr.getJSONObject(i)
+                            val url=o.optString("url")
+                            if(url.startsWith("https://")) catalog.add(GameItem(
+                                o.optString("name","未命名资源"),
+                                o.optString("description",""),
+                                url, o.optString("sha256","")
+                            ))
+                        }
+                    } finally { conn.disconnect() }
+                } catch(e:Exception) { errors.add("${source.name}: ${e.message}") }
+            }
+            runOnUiThread {
+                status.text = "已加载 ${catalog.size} 项；失败 ${errors.size} 个资源源"
+                if(errors.isNotEmpty()) toast(errors.joinToString("; ").take(220))
+                showStore()
+            }
+        }
+    }
+
+    private fun enqueueDownload(item: GameItem) {
+        try {
+            val request=DownloadManager.Request(Uri.parse(item.url))
+                .setTitle(item.name)
+                .setDescription("Switch Play 授权资源下载")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "SwitchPlay/${safeName(item.name)}")
+                .setAllowedOverMetered(true).setAllowedOverRoaming(false)
+            val id=(getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            toast("已加入系统下载队列（任务 $id）。完成后可从游戏库导入文件。")
+        } catch(e:Exception) { toast("创建下载失败：${e.message}") }
+    }
+
+    private fun safeName(value:String)=value.replace(Regex("[^A-Za-z0-9._-]"),"_").take(80).ifBlank { "download.nsp" }
+    private fun loadSources() {
+        val raw=prefs.getString("sources","[]") ?: "[]"
+        runCatching { val a=JSONArray(raw); for(i in 0 until a.length()) {
+            val o=a.getJSONObject(i); sources.add(Source(o.getString("name"),o.getString("url")))
+        } }
+    }
+    private fun saveSources() {
+        val a=JSONArray(); sources.forEach { a.put(JSONObject().put("name",it.name).put("url",it.url)) }
+        prefs.edit().putString("sources",a.toString()).apply()
+    }
+    private fun addHeading(value:String) { content.addView(TextView(this).apply {
+        text=value; textSize=21f; setTextColor(Color.WHITE); setPadding(0,dp(8),0,dp(12))
+    }) }
+    private fun addNote(value:String) { content.addView(TextView(this).apply {
+        text=value; textSize=13f; setTextColor(Color.LTGRAY); setPadding(0,dp(8),0,dp(12))
+    }) }
+    private fun addButton(value:String, action:()->Unit) { content.addView(Button(this).apply {
+        text=value; isAllCaps=false; setOnClickListener { action() }
+    },LinearLayout.LayoutParams(-1,ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin=dp(8) }) }
+    private fun toast(value:String) = Toast.makeText(this,value,Toast.LENGTH_LONG).show()
+    private fun dp(value:Int)=(value*resources.displayMetrics.density).toInt()
 }
 ''', encoding="utf-8")
 
