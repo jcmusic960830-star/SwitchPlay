@@ -99,7 +99,32 @@ class SwitchPlayActivity : AppCompatActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
+        importCompletedDownloads()
         showLibrary()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::content.isInitialized) importCompletedDownloads()
+    }
+
+    private fun importCompletedDownloads() {
+        runCatching {
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            val cursor = manager.query(DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL))
+            cursor?.use { c ->
+                val titleCol = c.getColumnIndex(DownloadManager.COLUMN_TITLE)
+                val uriCol = c.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                while (c.moveToNext()) {
+                    val local = if (uriCol >= 0) c.getString(uriCol) else null
+                    val title = if (titleCol >= 0) c.getString(titleCol) else "已下载资源"
+                    if (local != null && local.contains("/Download/SwitchPlay/")) {
+                        val uri = Uri.parse(local)
+                        if (games.none { it.second == uri }) games.add(title to uri)
+                    }
+                }
+            }
+        }
     }
 
     private fun showLibrary() {
