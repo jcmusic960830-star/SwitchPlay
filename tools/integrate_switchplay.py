@@ -169,7 +169,7 @@ class SwitchPlayActivity : AppCompatActivity() {
     private fun showSources() {
         content.removeAllViews()
         addHeading("资源源管理")
-        addNote("目录 JSON 格式：[{\\"name\\":\\"示例\\" ,\\"description\\":\\"说明\\" ,\\"url\\":\\"https://…\\"}]。只添加你信任的 HTTPS 地址。")
+        addNote("目录 JSON 格式：JSON 数组；每项包含 name、description、url，下载地址必须使用 HTTPS。只添加你信任的来源。")
         addButton("＋ 添加资源源") {
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16),0,dp(16),0) }
             val name = EditText(this).apply { hint = "资源源名称" }
