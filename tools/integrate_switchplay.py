@@ -196,7 +196,7 @@ new = """        } else if (intentUri != null) {
                         Log.error("[SwitchPlay] Eden native GameMetadata.getIsValid returned false for $intentUri")
                         Toast.makeText(requireContext(), "Eden 无法读取或识别此文件。文件名：$displayName", Toast.LENGTH_LONG).show()
                     } else {
-                        Log.info("[SwitchPlay] Game metadata accepted: ${parsedGame.title}")
+                        Log.info("[SwitchPlay] Game metadata accepted: $displayName")
                     }
                     parsedGame
                 } else {
