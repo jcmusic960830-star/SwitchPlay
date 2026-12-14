@@ -154,7 +154,8 @@ if not any(a.get("{" + ns["android"] + "}name") == activity_name for a in app.fi
     activity = ET.SubElement(app, "activity", {
         "{" + ns["android"] + "}name": activity_name,
         "{" + ns["android"] + "}exported": "true",
-        "{" + ns["android"] + "}configChanges": "orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+        "{" + ns["android"] + "}configChanges": "orientation|screenSize|smallestScreenSize|screenLayout|uiMode",
+        "{" + ns["android"] + "}theme": "@style/Theme.AppCompat.Light.NoActionBar"
     })
     filt = ET.SubElement(activity, "intent-filter")
     ET.SubElement(filt, "action", {"{" + ns["android"] + "}name": "android.intent.action.MAIN"})
