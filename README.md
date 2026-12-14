@@ -9,6 +9,17 @@ A foldable-friendly Android game-library shell for a future Switch emulator buil
 - Lists `.nsp` and `.xci` filenames from a user-selected folder.
 - **Not yet an emulator.** No Switch CPU/GPU/audio emulation code is included, and game entries cannot launch yet.
 
+## Display and performance target
+- The app UI should support high-refresh displays up to 120 Hz when the device, display mode, and Android system allow it.
+- Use frame pacing and avoid unnecessary recomposition / main-thread work.
+- The emulator should expose an optional 120 FPS target only for games and configurations that can actually sustain it; do not force unsupported refresh rates or promise that every game runs at 120 FPS.
+- Respect Samsung adaptive refresh, thermal limits, battery policy, and inner/cover display transitions. Provide a stable/balanced default profile.
+
+## Branding and app icon
+- Create a polished, original Switch Play launcher icon with a dual blue/red controller-inspired motif and a clear silhouette at small sizes.
+- Use Nintendo Switch-inspired visual cues only as a broad design reference; do not copy Nintendo logos, Joy-Con trade dress, or copyrighted game characters/artwork.
+- Supply adaptive icon foreground/background assets and test at launcher, notification, and store-icon sizes.
+
 ## Emulator core integration
 The intended route is to work from the upstream Eden source and build a branded, compliant application rather than copying a closed binary into this project.
 
