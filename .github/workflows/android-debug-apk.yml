@@ -50,7 +50,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
   eden-core-build:
-    name: Verify upstream Eden Android core build
+    name: Build integrated Switch Play Android app
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout source and pinned Eden submodule
@@ -83,6 +83,10 @@ jobs:
           command -v glslangValidator
           glslangValidator --version
 
+      - name: Integrate Switch Play launcher into Eden app
+        run: |
+          python3 tools/integrate_switchplay.py
+
       # Eden's CMake configure step copies SDL3's Java bindings into
       # externals/generated/sdl/java. Run it before Kotlin compilation so
       # NativeLibrary.kt can resolve org.libsdl.app.SDL.
@@ -97,9 +101,9 @@ jobs:
         run: |
           ./gradlew :app:assembleMainlineDebug --stacktrace
 
-      - name: Upload Eden core validation APK
+      - name: Upload integrated Switch Play APK
         uses: actions/upload-artifact@v4
         with:
-          name: eden-upstream-validation-apk
+          name: switch-play-integrated-apk
           path: third_party/eden/src/android/app/build/outputs/apk/mainline/debug/*.apk
           if-no-files-found: error
