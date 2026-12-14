@@ -83,10 +83,18 @@ jobs:
           command -v glslangValidator
           glslangValidator --version
 
-      - name: Build upstream Eden Android app (arm64-v8a)
+      # Eden's CMake configure step copies SDL3's Java bindings into
+      # externals/generated/sdl/java. Run it before Kotlin compilation so
+      # NativeLibrary.kt can resolve org.libsdl.app.SDL.
+      - name: Generate Eden SDL Android bindings
         working-directory: third_party/eden/src/android
         run: |
           chmod +x ./gradlew
+          ./gradlew :app:externalNativeBuildMainlineDebug --stacktrace
+
+      - name: Build upstream Eden Android app (arm64-v8a)
+        working-directory: third_party/eden/src/android
+        run: |
           ./gradlew :app:assembleMainlineDebug --stacktrace
 
       - name: Upload Eden core validation APK
