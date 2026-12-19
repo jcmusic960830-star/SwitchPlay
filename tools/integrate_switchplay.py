@@ -58,7 +58,10 @@ class SwitchPlayActivity : AppCompatActivity() {
                 contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
             }.getOrNull() ?: "已选游戏文件"
-            if (games.none { it.second == uri }) games += name to uri
+            if (games.none { it.second == uri }) {
+                games += name to uri
+                saveGames()
+            }
             showLibrary()
         }
     }
@@ -68,6 +71,7 @@ class SwitchPlayActivity : AppCompatActivity() {
         window.statusBarColor = Color.rgb(12,16,22)
         window.navigationBarColor = Color.rgb(12,16,22)
         loadSources()
+        loadGames()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(24), dp(20), dp(12))
@@ -109,6 +113,7 @@ class SwitchPlayActivity : AppCompatActivity() {
     }
 
     private fun importCompletedDownloads() {
+        var changed = false
         runCatching {
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             val cursor = manager.query(DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL))
@@ -120,11 +125,38 @@ class SwitchPlayActivity : AppCompatActivity() {
                     val title = if (titleCol >= 0) c.getString(titleCol) else "已下载资源"
                     if (local != null && local.contains("/Download/SwitchPlay/")) {
                         val uri = Uri.parse(local)
-                        if (games.none { it.second == uri }) games.add(title to uri)
+                        if (games.none { it.second == uri }) {
+                            games.add(title to uri)
+                            changed = true
+                        }
                     }
                 }
             }
         }
+        if (changed) {
+            saveGames()
+            if (::content.isInitialized) showLibrary()
+        }
+    }
+
+    private fun loadGames() {
+        val raw = prefs.getString("games", "[]") ?: "[]"
+        runCatching {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val uri = Uri.parse(item.getString("uri"))
+                if (games.none { it.second == uri }) games.add(item.getString("name") to uri)
+            }
+        }
+    }
+
+    private fun saveGames() {
+        val array = JSONArray()
+        games.forEach { (name, uri) ->
+            array.put(JSONObject().put("name", name).put("uri", uri.toString()))
+        }
+        prefs.edit().putString("games", array.toString()).apply()
     }
 
     private fun showLibrary() {
